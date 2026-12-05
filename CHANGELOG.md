@@ -1,3 +1,10 @@
+# [0.4.0](https://github.com/openlint/mcp/compare/v0.3.2...v0.4.0) (2026-12-05)
+
+
+### Features
+
+* match the OpenLint CLI's openlint:* rulesets and defaults ([#18](https://github.com/openlint/mcp/issues/18)) ([6456aff](https://github.com/openlint/mcp/commit/6456aff97095edd609867f31785ea81a9fe4a318))
+
 ## [0.3.2](https://github.com/openlint/mcp/compare/v0.3.1...v0.3.2) (2026-11-27)
 
 
