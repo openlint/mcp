@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for [OpenLint](https://github.com/openlint/openlint). It lets AI tools such as Claude, Codex and OpenCode lint OpenAPI, AsyncAPI and Arazzo documents, look up rules, and check OpenLint rulesets.
 
-The server runs locally over stdio and builds only on the published `@openlint/*` npm packages.
+The server runs locally over stdio and builds only on the published `@openlint/*` npm packages. It lints the way the [OpenLint CLI](https://www.npmjs.com/package/openlint) does: the same ruleset gives the same results (see [Same results as the OpenLint CLI](#same-results-as-the-openlint-cli)).
 
 ## Tools
 
@@ -15,6 +15,37 @@ All tools are read-only.
 | `lint_document`    | Lints an OpenAPI, AsyncAPI or Arazzo document                                                                        | Available |
 | `list_rules`       | Lists a ruleset's rules, optionally for one format (such as `oas3.1` or `swagger`)                                   | Available |
 | `explain_rule`     | Explains one rule, including `extensions` such as fixing guidance                                                    | Available |
+
+## Same results as the OpenLint CLI
+
+The server should report what `openlint lint` reports for the same ruleset: the same diagnostics, with the same severities. A difference is a bug; please [open an issue](https://github.com/openlint/mcp/issues).
+
+- **Ruleset files** (`--ruleset`) load through the same published ruleset bundler and migrator as in the CLI.
+- **The `extends` aliases** load the same packages as in the CLI, whether a ruleset is configured, named in a tool call or passed inline:
+
+  | Alias                                       | Package                                                                                                    |
+  | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+  | `openlint:openapi` (or `oas` in the server) | [`@openlint/ruleset-openapi`](https://www.npmjs.com/package/@openlint/ruleset-openapi)                     |
+  | `openlint:asyncapi` (or `asyncapi`)         | [`@openlint/ruleset-asyncapi`](https://www.npmjs.com/package/@openlint/ruleset-asyncapi)                   |
+  | `openlint:arazzo` (or `arazzo`)             | [`@openlint/ruleset-arazzo`](https://www.npmjs.com/package/@openlint/ruleset-arazzo)                       |
+  | `spectral:oas`                              | [`@openlint/ruleset-spectral-oas`](https://www.npmjs.com/package/@openlint/ruleset-spectral-oas)           |
+  | `spectral:asyncapi`                         | [`@openlint/ruleset-spectral-asyncapi`](https://www.npmjs.com/package/@openlint/ruleset-spectral-asyncapi) |
+  | `spectral:arazzo`                           | [`@openlint/ruleset-spectral-arazzo`](https://www.npmjs.com/package/@openlint/ruleset-spectral-arazzo)     |
+
+- **`openlint:openapi` is not `spectral:oas`.** It leaves out nine rules that are about vendor conventions rather than OpenAPI: `contact-properties`, `info-contact`, `info-description`, `info-license`, `license-url`, `openapi-tags-alphabetical`, `operation-singular-tag`, `operation-tags` and `tag-description`. Extend `spectral:oas` to keep them. A ruleset that extends `openlint:openapi` and sets one of them (for example `info-contact: off`) fails with `Cannot extend non-existing rule`, here as in the CLI.
+- **With no ruleset configured,** the server lints like the `.openlint.yaml` that the [OpenLint docs](https://github.com/openlint/openlint/blob/main/docs/getting-started/rulesets.md) start CLI users with:
+
+  ```yaml
+  extends: ["openlint:openapi", "openlint:asyncapi", "openlint:arazzo"]
+  ```
+
+What differs is how a ruleset is chosen, not how it lints:
+
+- The CLI looks for `.openlint.*` or `.spectral.*` in the working directory. The server doesn't, because AI tools start it from another directory: pass your ruleset with `--ruleset`.
+- Rulesets that an AI tool passes inline are restricted (see [Configure rulesets](#configure-rulesets)).
+- The server pins exact versions of the `@openlint/*` packages and updates them weekly. A CLI installed in the meantime can pick up a newer ruleset release first.
+
+The tests load each alias from a ruleset file and check that the server resolves it to the same rules by name and inline. The smoke test checks that the default rulesets lint like the getting-started `.openlint.yaml`.
 
 ## Install
 
@@ -70,7 +101,7 @@ Then use `node /abs/path/to/openlint-mcp/dist/index.js` wherever the examples be
 
 - **Which one is the default:** an unnamed `--ruleset`, then `OPENLINT_RULESET`, then the first named ruleset.
 - **Filenames that contain `=`:** `--ruleset team=prod.yaml` means a ruleset named `team`, loaded from `prod.yaml`. To load a file called `team=prod.yaml`, start the path with `./` or `/`, as in `--ruleset ./team=prod.yaml`.
-- **No ruleset configured:** the server uses the `oas`, `asyncapi` and `arazzo` rulesets from [`@openlint/openlint-rulesets`](https://www.npmjs.com/package/@openlint/openlint-rulesets) (recommended rules).
+- **No ruleset configured:** the server uses `openlint:openapi`, `openlint:asyncapi` and `openlint:arazzo` (recommended rules), listed as `oas`, `asyncapi` and `arazzo`. That's what the OpenLint docs start CLI users with.
 - **Use absolute paths.** AI tools usually start MCP servers from a different working directory than your project, so relative paths may not resolve.
 - **Custom functions are supported** in configured rulesets (`functions`, `functionsDir`, and JS rulesets).
 - **Errors at startup:** if a ruleset fails to load, the server prints the error to stderr and exits. Your AI tool will show the server as failed; its MCP logs have the message.
@@ -80,7 +111,7 @@ Rulesets that an AI tool passes inline in a tool call are untrusted, so they are
 - no custom functions
 - no `overrides`
 - JSONPath (`given`, `then.field`, aliases) only as plain paths, without filter or script expressions (nothing with `(`)
-- `extends` only names a configured ruleset, `oas`, `asyncapi`, `arazzo`, or one of the aliases `spectral:oas`, `spectral:asyncapi`, `spectral:arazzo`, `openlint:openapi`, `openlint:asyncapi` and `openlint:arazzo`
+- `extends` only names a configured ruleset, `oas`, `asyncapi`, `arazzo`, or one of the aliases `openlint:openapi`, `openlint:asyncapi`, `openlint:arazzo`, `spectral:oas`, `spectral:asyncapi` and `spectral:arazzo` (see [the table above](#same-results-as-the-openlint-cli))
 - `formats` only names formats exported by `@openlint/openlint-formats`
 
 `validate_ruleset` explains what was refused.
@@ -90,7 +121,7 @@ Rulesets that an AI tool passes inline in a tool call are untrusted, so they are
 `lint_document` takes the document as text in `content`. Optional inputs:
 
 - **`filename`**, such as `openapi.json`, without directories or `#`, `?` and `%`. It is never read from disk. A `.json` name selects the JSON parser (otherwise YAML), and the ruleset's `overrides` match it as if the document sat next to the ruleset file.
-- **`ruleset`**: a name from `list_rulesets` (or `oas`, `asyncapi`, `arazzo`), or an inline YAML/JSON ruleset.
+- **`ruleset`**: a name from `list_rulesets` (or `oas`, `asyncapi`, `arazzo`, or an alias such as `spectral:oas`), or an inline YAML/JSON ruleset.
 - **`severity`** (`error`, `warn`, `info` or `hint`; default `hint`): leaves out less severe diagnostics.
 - **`limit`** (default 50), and **`groupBy`** (`code`, the default, or `none`).
 
@@ -284,7 +315,7 @@ Once the server is connected, ask your AI tool things like:
 
 - "Which OpenLint rulesets are configured?"
 - "Lint `openapi.yaml` with OpenLint and fix the errors."
-- "Which OpenLint rules apply to OpenAPI 3.1, and what does `operation-tags` check?"
+- "Which OpenLint rules apply to OpenAPI 3.1, and what does `operation-operationId` check?"
 - "Write an OpenLint ruleset that requires `info.contact` in OpenAPI 3.1 documents, and validate it with `validate_ruleset`."
 
 ## Development

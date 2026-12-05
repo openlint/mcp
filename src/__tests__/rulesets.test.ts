@@ -3,8 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { Ruleset } from '@openlint/openlint-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { RULESET_ALIASES } from '../rulesets/policy.js';
 import { RulesetLoadError, RulesetService } from '../rulesets/service.js';
 import { issuesOf, lintCodes, rulesetOf } from './helpers.js';
 
@@ -15,6 +17,13 @@ const ASYNCAPI = 'asyncapi: 3.0.0\ninfo:\n  title: Events\n  version: "1.0"\n';
 const fallback = RulesetService.fallback();
 let configured: RulesetService;
 
+/** Each rule's name, whether it is enabled and its severity, by name. */
+function summary(ruleset: Ruleset): [string, boolean, unknown][] {
+  return Object.entries(ruleset.rules)
+    .map(([name, rule]): [string, boolean, unknown] => [name, rule.enabled, rule.severity])
+    .sort(([a], [b]) => a.localeCompare(b));
+}
+
 beforeAll(async () => {
   configured = await RulesetService.fromConfig([{ name: 'default', path: ORG, isDefault: true }]);
 });
@@ -24,11 +33,15 @@ afterEach(() => {
 });
 
 describe('fallback rulesets', () => {
-  it('lists oas, asyncapi and arazzo from the rulesets package', () => {
+  it('lists oas, asyncapi and arazzo, the openlint: rulesets, with their packages', () => {
     const list = fallback.list();
-    expect(list.map(info => info.name)).toEqual(['oas', 'asyncapi', 'arazzo']);
+    expect(list.map(info => [info.name, info.source])).toEqual([
+      ['oas', '@openlint/ruleset-openapi'],
+      ['asyncapi', '@openlint/ruleset-asyncapi'],
+      ['arazzo', '@openlint/ruleset-arazzo'],
+    ]);
     for (const info of list) {
-      expect(info).toMatchObject({ source: `@openlint/openlint-rulesets (${info.name})`, isDefault: true });
+      expect(info.isDefault).toBe(true);
       expect(info.ruleCount).toBeGreaterThan(0);
     }
     expect(list[0]?.formats).toContain('OpenAPI 3.x');
@@ -85,16 +98,9 @@ describe('configured rulesets', () => {
       expect(await lintCodes(rulesetOf(service.resolve()))).toEqual(['org-title']);
     });
 
-    // The ruleset migrator turns these aliases into imports. Migrator 0.2.0 imports packages this
-    // server doesn't install, so with it a ruleset file using any of them fails to load.
-    const ALIASES = [
-      'spectral:oas',
-      'spectral:asyncapi',
-      'spectral:arazzo',
-      'openlint:openapi',
-      'openlint:asyncapi',
-      'openlint:arazzo',
-    ];
+    // The ruleset migrator turns these aliases into imports of packages the bundler doesn't depend
+    // on (openlint/openlint#53). They resolve because this server depends on them, as the CLI does.
+    const ALIASES = Object.keys(RULESET_ALIASES);
 
     it.each([
       ['YAML', 'aliases.yaml', `extends: [${ALIASES.join(', ')}]\n`],
@@ -106,6 +112,18 @@ describe('configured rulesets', () => {
       ]);
       const rules = Object.keys(rulesetOf(service.resolve()).rules);
       expect(rules).toEqual(expect.arrayContaining(['oas3-schema', 'asyncapi-schema', 'arazzo-document-schema']));
+    });
+
+    // A ruleset file loads the way the OpenLint CLI loads it, through the migrator. Each alias must
+    // mean the same by name and in an inline ruleset, which the server resolves itself.
+    it.each(ALIASES)('loads the same rules for %s from a file, by name and inline', async alias => {
+      const file = path.join(dir, `${alias.replace(':', '-')}.yaml`);
+      fs.writeFileSync(file, `extends: [${alias}]\n`);
+      const service = await RulesetService.fromConfig([{ name: 'default', path: file, isDefault: true }]);
+      const fromFile = summary(rulesetOf(service.resolve()));
+      expect(fromFile.length).toBeGreaterThan(0);
+      expect(summary(rulesetOf(service.resolve(alias)))).toEqual(fromFile);
+      expect(summary(rulesetOf(service.loadInline(`extends: [${alias}]\n`)))).toEqual(fromFile);
     });
 
     it('loads a JS ruleset that imports a package ruleset and a custom function', async () => {
@@ -120,6 +138,33 @@ describe('configured rulesets', () => {
 });
 
 describe('resolve', () => {
+  it('gives oas, asyncapi and arazzo the openlint: rulesets', () => {
+    for (const [name, alias] of [
+      ['oas', 'openlint:openapi'],
+      ['asyncapi', 'openlint:asyncapi'],
+      ['arazzo', 'openlint:arazzo'],
+    ]) {
+      expect(rulesetOf(fallback.resolve(name)).definition).toBe(rulesetOf(fallback.resolve(alias)).definition);
+    }
+  });
+
+  it('keeps the spectral:oas rules that openlint:openapi leaves out', () => {
+    const openlint = Object.keys(rulesetOf(fallback.resolve('openlint:openapi')).rules);
+    const spectral = Object.keys(rulesetOf(fallback.resolve('spectral:oas')).rules);
+    expect(spectral).toEqual(expect.arrayContaining(openlint));
+    expect(spectral.filter(rule => !openlint.includes(rule)).sort()).toEqual([
+      'contact-properties',
+      'info-contact',
+      'info-description',
+      'info-license',
+      'license-url',
+      'openapi-tags-alphabetical',
+      'operation-singular-tag',
+      'operation-tags',
+      'tag-description',
+    ]);
+  });
+
   it('finds configured rulesets, package rulesets and aliases by name', async () => {
     expect(rulesetOf(configured.resolve('default'))).toBe(rulesetOf(configured.resolve()));
     for (const name of ['oas', 'spectral:oas', 'openlint:openapi', ' oas ']) {
@@ -159,7 +204,7 @@ describe('inline rulesets', () => {
     async name => {
       const ruleset = rulesetOf(configured.loadInline(`extends: ["${name}"]\nrules:\n  oas3-schema: off\n`));
       const codes = await lintCodes(ruleset);
-      expect(codes).toContain('info-description');
+      expect(codes).toContain('oas3-api-servers');
       expect(codes).not.toContain('oas3-schema');
     },
   );
@@ -419,9 +464,9 @@ describe('validate', () => {
   it("doesn't load configured rulesets again, and checks rule overrides against them", async () => {
     const readFile = vi.spyOn(fs.promises, 'readFile');
     expect(configured.validate('extends: [default]\nrules:\n  org-title: off\n')).toMatchObject({ valid: true });
-    expect(configured.validate('extends: [[default, all], oas]\nrules:\n  info-contact: off\n')).toMatchObject({
-      valid: true,
-    });
+    expect(configured.validate('extends: [[default, all], oas]\nrules:\n  operation-operationId: off\n')).toMatchObject(
+      { valid: true },
+    );
     expect(configured.validate('extends: [default]\nrules:\n  no-such-rule: off\n')).toEqual({
       valid: false,
       errors: [{ message: 'Cannot extend non-existing rule: "no-such-rule"', path: expect.any(Array) }],

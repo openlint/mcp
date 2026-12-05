@@ -3,33 +3,46 @@ import fs from 'node:fs';
 import { Ruleset, assertValidRuleset, getDiagnosticSeverity } from '@openlint/openlint-core';
 import { parseYaml } from '@openlint/openlint-parsers';
 import { bundleAndLoadRuleset } from '@openlint/openlint-ruleset-bundler/with-loader';
-import { arazzo, asyncapi, oas } from '@openlint/openlint-rulesets';
 import runtime from '@openlint/openlint-runtime';
+import { arazzo } from '@openlint/ruleset-arazzo';
+import { asyncapi } from '@openlint/ruleset-asyncapi';
+import { oas } from '@openlint/ruleset-openapi';
+import { arazzo as spectralArazzo } from '@openlint/ruleset-spectral-arazzo';
+import { asyncapi as spectralAsyncapi } from '@openlint/ruleset-spectral-asyncapi';
+import { oas as spectralOas } from '@openlint/ruleset-spectral-oas';
 
-import { PACKAGE_RULESET_NAMES, type PackageRulesetName, type RulesetSpec } from '../config.js';
+import { PACKAGE_RULESET_NAMES, type RulesetSpec } from '../config.js';
 import { formatIssue, toIssues, type Issue } from './issues.js';
 import {
-  RULESET_ALIASES,
   customFunctionIssues,
   extendsIssues,
   extendsRefs,
   functionRefs,
   isObject,
-  isPackageRulesetName,
   jsonPathExpressionIssues,
   overridesIssues,
+  packageOf,
+  rulesetPackage,
   toRulesetDefinition,
   unknownFormatIssues,
   unknownFunctionIssues,
   type Json,
+  type RulesetPackage,
 } from './policy.js';
 
 // A default import: Node 22 can't detect `fetch` as a named export of this CommonJS package (its
 // export getter wraps a call), so `import { fetch }` fails there at startup.
 const { fetch } = runtime;
 
-const PACKAGE_RULESETS: Readonly<Record<PackageRulesetName, object>> = { oas, asyncapi, arazzo };
-const PACKAGE_SOURCE = '@openlint/openlint-rulesets';
+/** The built-in rulesets, by package: the ones the OpenLint CLI loads for the `extends` aliases. */
+const PACKAGE_RULESETS: Readonly<Record<RulesetPackage, object>> = {
+  '@openlint/ruleset-openapi': oas,
+  '@openlint/ruleset-asyncapi': asyncapi,
+  '@openlint/ruleset-arazzo': arazzo,
+  '@openlint/ruleset-spectral-oas': spectralOas,
+  '@openlint/ruleset-spectral-asyncapi': spectralAsyncapi,
+  '@openlint/ruleset-spectral-arazzo': spectralArazzo,
+};
 // A number: the parser and core each type severities with their own copy of the enum.
 const ERROR: number = getDiagnosticSeverity('error');
 
@@ -64,7 +77,7 @@ interface Entry {
 }
 
 export class RulesetService {
-  private readonly packageRulesets = new Map<PackageRulesetName, Ruleset>();
+  private readonly packageRulesets = new Map<RulesetPackage, Ruleset>();
 
   private constructor(
     private readonly entries: readonly Entry[],
@@ -96,15 +109,16 @@ export class RulesetService {
   }
 
   /**
-   * The `oas`, `asyncapi` and `arazzo` rulesets with recommended rules. All three are defaults: the
-   * default ruleset extends them all, and each rule only runs on documents of its own formats.
+   * The `oas`, `asyncapi` and `arazzo` rulesets with recommended rules: `openlint:openapi`,
+   * `openlint:asyncapi` and `openlint:arazzo`, as in the `.openlint.yaml` the OpenLint docs start CLI
+   * users with. All three are defaults: the default ruleset extends them all, and each rule only runs
+   * on documents of its own formats.
    */
   static fallback(): RulesetService {
-    const entries = PACKAGE_RULESET_NAMES.map(name =>
-      createEntry(name, `${PACKAGE_SOURCE} (${name})`, true, packageRuleset(name)),
-    );
+    const packages = PACKAGE_RULESET_NAMES.map(name => ({ name, pkg: packageOf(name) }));
+    const entries = packages.map(({ name, pkg }) => createEntry(name, pkg, true, packageRuleset(pkg)));
     const combined = new Ruleset(
-      { extends: PACKAGE_RULESET_NAMES.map(name => PACKAGE_RULESETS[name]) },
+      { extends: packages.map(({ pkg }) => PACKAGE_RULESETS[pkg]) },
       { severity: 'recommended' },
     );
     return new RulesetService(entries, combined);
@@ -221,8 +235,8 @@ export class RulesetService {
   private readonly resolveExtends = (name: string): object | undefined => {
     const entry = this.entries.find(candidate => candidate.info.name === name);
     if (entry !== undefined) return entry.ruleset.definition;
-    const packageName = isPackageRulesetName(name) ? name : RULESET_ALIASES.get(name);
-    return packageName === undefined ? undefined : PACKAGE_RULESETS[packageName];
+    const pkg = rulesetPackage(name);
+    return pkg === undefined ? undefined : PACKAGE_RULESETS[pkg];
   };
 
   /**
@@ -249,19 +263,19 @@ export class RulesetService {
   private rulesetByName(name: string): Ruleset | undefined {
     const entry = this.entries.find(candidate => candidate.info.name === name);
     if (entry !== undefined) return entry.ruleset;
-    const packageName = isPackageRulesetName(name) ? name : RULESET_ALIASES.get(name);
-    return packageName === undefined ? undefined : this.packageRuleset(packageName);
+    const pkg = rulesetPackage(name);
+    return pkg === undefined ? undefined : this.packageRuleset(pkg);
   }
 
   private allowedNames(): string[] {
     return [...new Set([...this.entries.map(entry => entry.info.name), ...PACKAGE_RULESET_NAMES])];
   }
 
-  private packageRuleset(name: PackageRulesetName): Ruleset {
-    let ruleset = this.packageRulesets.get(name);
+  private packageRuleset(pkg: RulesetPackage): Ruleset {
+    let ruleset = this.packageRulesets.get(pkg);
     if (ruleset === undefined) {
-      ruleset = packageRuleset(name);
-      this.packageRulesets.set(name, ruleset);
+      ruleset = packageRuleset(pkg);
+      this.packageRulesets.set(pkg, ruleset);
     }
     return ruleset;
   }
@@ -296,8 +310,8 @@ function valueAt(root: unknown, path: (string | number)[]): unknown {
   return node;
 }
 
-function packageRuleset(name: PackageRulesetName): Ruleset {
-  return new Ruleset(PACKAGE_RULESETS[name], { severity: 'recommended' });
+function packageRuleset(pkg: RulesetPackage): Ruleset {
+  return new Ruleset(PACKAGE_RULESETS[pkg], { severity: 'recommended' });
 }
 
 function createEntry(name: string, source: string, isDefault: boolean, ruleset: Ruleset): Entry {

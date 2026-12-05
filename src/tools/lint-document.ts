@@ -53,7 +53,9 @@ export function registerLintDocument(
           .string()
           .optional()
           .describe(
-            'A ruleset name from list_rulesets (or oas, asyncapi, arazzo), or an inline YAML/JSON ruleset. Default: the default ruleset.',
+            'A ruleset name from list_rulesets; oas, asyncapi or arazzo (the openlint:openapi, openlint:asyncapi and ' +
+              'openlint:arazzo rulesets, as in the OpenLint CLI); an alias such as spectral:oas (openlint:openapi plus nine ' +
+              'vendor-convention rules); or an inline YAML/JSON ruleset. Default: the default ruleset.',
           ),
         severity: severity
           .default('hint')

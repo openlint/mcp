@@ -20,6 +20,12 @@ const document = readFileSync(new URL('../src/__tests__/__fixtures__/documents/o
 const inlineRuleset =
   'formats: [oas3.0]\nrules:\n  need-contact:\n    given: $.info\n    severity: error\n    then: { field: contact, function: truthy }\n';
 
+// The .openlint.yaml the OpenLint docs start CLI users with.
+const gettingStartedRuleset = 'extends: ["openlint:openapi", "openlint:asyncapi", "openlint:arazzo"]\n';
+const lintSummary = result =>
+  JSON.stringify([result?.counts, result?.diagnostics?.map(d => `${d.code} ${d.path.join('/')}`)]);
+let defaultLint;
+
 function check(condition, message) {
   if (!condition) throw new Error(message);
   console.log(`ok: ${message}`);
@@ -44,7 +50,7 @@ await withServer([], async client => {
 
   const { structuredContent: validated } = await client.callTool({
     name: 'validate_ruleset',
-    arguments: { content: 'extends: [oas]\nformats: [oas3.1]\nrules:\n  info-contact: off\n' },
+    arguments: { content: 'extends: [oas]\nformats: [oas3.1]\nrules:\n  operation-operationId: off\n' },
   });
   check(validated?.valid === true, 'validate_ruleset builds an inline ruleset from dist');
 
@@ -56,6 +62,11 @@ await withServer([], async client => {
     linted?.formats?.includes('OpenAPI 3.0.x') && linted.counts.warn > 0,
     'lint_document lints with the default rulesets',
   );
+  const { structuredContent: flat } = await client.callTool({
+    name: 'lint_document',
+    arguments: { content: document, groupBy: 'none' },
+  });
+  defaultLint = lintSummary(flat);
 
   const { structuredContent: inline } = await client.callTool({
     name: 'lint_document',
@@ -71,7 +82,7 @@ await withServer([], async client => {
 
   const { structuredContent: rule } = await client.callTool({
     name: 'explain_rule',
-    arguments: { rule: 'operation-tags' },
+    arguments: { rule: 'operation-operationId' },
   });
   check(rule?.given?.[0] === '#OperationObject', 'explain_rule explains a rule');
 });
@@ -84,14 +95,16 @@ await withServer(['--allow-external-refs'], async client => {
   check(linted?.counts?.warn > 0 && linted.notes.length === 0, 'lint_document runs with --allow-external-refs');
 });
 
-// A ruleset file outside the package, like a user's: the imports its aliases turn into must
+// Ruleset files outside the package, like a user's: the imports their aliases turn into must
 // resolve from the server's own install.
 const rulesetDir = mkdtempSync(path.join(tmpdir(), 'openlint-mcp-smoke-'));
-const aliasRuleset = path.join(rulesetDir, '.openlint.yaml');
+const aliasRuleset = path.join(rulesetDir, 'aliases.yaml');
 writeFileSync(
   aliasRuleset,
   'extends: [spectral:oas, spectral:asyncapi, spectral:arazzo, openlint:openapi, openlint:asyncapi, openlint:arazzo]\n',
 );
+const gettingStarted = path.join(rulesetDir, '.openlint.yaml');
+writeFileSync(gettingStarted, gettingStartedRuleset);
 try {
   await withServer(['--ruleset', aliasRuleset], async client => {
     const { structuredContent: linted } = await client.callTool({
@@ -99,6 +112,18 @@ try {
       arguments: { content: document },
     });
     check(linted?.counts?.warn > 0, 'lint_document lints with a --ruleset file that extends every alias');
+  });
+
+  // The file loads the way the OpenLint CLI loads it, so this is what the CLI reports.
+  await withServer(['--ruleset', gettingStarted], async client => {
+    const { structuredContent: linted } = await client.callTool({
+      name: 'lint_document',
+      arguments: { content: document, groupBy: 'none' },
+    });
+    check(
+      linted?.counts?.warn > 0 && lintSummary(linted) === defaultLint,
+      "the default rulesets lint like the OpenLint docs' getting-started .openlint.yaml",
+    );
   });
 } finally {
   rmSync(rulesetDir, { recursive: true, force: true });

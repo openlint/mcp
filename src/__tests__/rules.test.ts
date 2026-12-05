@@ -25,23 +25,24 @@ describe('listRules', () => {
   it('lists the enabled rules, sorted by name', () => {
     const listed = listRules(defaultRuleset);
     if (!listed.ok) throw new Error(listed.message);
-    expect(listed.rules).toHaveLength(46 + 47 + 22);
+    // The recommended rules of openlint:openapi, openlint:asyncapi and openlint:arazzo.
+    expect(listed.rules).toHaveLength(43 + 47 + 22);
     expect(listed.rules.every(rule => rule.enabled)).toBe(true);
     const names = listed.rules.map(rule => rule.name);
     expect(names).toEqual([...names].sort());
-    expect(listed.rules.find(rule => rule.name === 'operation-tags')).toEqual<RuleSummary>({
-      name: 'operation-tags',
+    expect(listed.rules.find(rule => rule.name === 'operation-operationId')).toEqual<RuleSummary>({
+      name: 'operation-operationId',
       severity: 'warn',
       enabled: true,
       recommended: true,
       formats: ['OpenAPI 2.0 (Swagger)', 'OpenAPI 3.x', 'OpenAPI 3.0.x', 'OpenAPI 3.1.x', 'OpenAPI 3.2.x'],
-      description: 'Operation must have non-empty "tags" array.',
+      description: 'Operation must have "operationId".',
     });
   });
 
   it('includes disabled rules with enabledOnly false', () => {
     const all = namesFor(undefined, false);
-    expect(all).toHaveLength(57 + 55 + 22);
+    expect(all).toHaveLength(48 + 55 + 22);
     const listed = listRules(defaultRuleset, { enabledOnly: false });
     if (!listed.ok) throw new Error(listed.message);
     expect(listed.rules.some(rule => !rule.enabled)).toBe(true);
@@ -50,7 +51,7 @@ describe('listRules', () => {
   it('keeps the rules for a format and its family', () => {
     const oas31 = namesFor('oas3.1');
     expect(oas31).toContain('oas3-schema');
-    expect(oas31).toContain('operation-tags');
+    expect(oas31).toContain('operation-operationId');
     expect(oas31).not.toContain('oas2-api-host');
     expect(oas31.some(name => name.startsWith('asyncapi'))).toBe(false);
     expect(namesFor('OpenAPI 3.1')).toEqual(oas31);
@@ -78,28 +79,28 @@ describe('listRules', () => {
 
 describe('explainRule', () => {
   it('explains a rule', () => {
-    expect(explainRule(defaultRuleset, 'operation-tags')).toEqual({
+    expect(explainRule(defaultRuleset, 'operation-operationId')).toEqual({
       ok: true,
       rule: {
-        name: 'operation-tags',
+        name: 'operation-operationId',
         severity: 'warn',
         enabled: true,
         recommended: true,
         formats: expect.arrayContaining(['OpenAPI 3.x']),
-        description: 'Operation must have non-empty "tags" array.',
+        description: 'Operation must have "operationId".',
         message: null,
         given: ['#OperationObject'],
-        then: [
-          {
-            function: 'schema',
-            field: 'tags',
-            functionOptions: { dialect: 'draft7', schema: { type: 'array', minItems: 1 } },
-          },
-        ],
-        documentationUrl: 'https://docs.openlint.org/reference/openapi-rules#operation-tags',
+        then: [{ function: 'truthy', field: 'operationId' }],
+        documentationUrl: 'https://docs.openlint.org/reference/openapi-rules#operation-operationId',
         extensions: null,
       },
     });
+  });
+
+  it('explains rules of the spectral: rulesets that the default ruleset leaves out', () => {
+    const spectral = rulesetOf(fallback.resolve('spectral:oas'));
+    expect(explainRule(spectral, 'operation-tags')).toMatchObject({ ok: true, rule: { name: 'operation-tags' } });
+    expect(explainRule(defaultRuleset, 'operation-tags')).toMatchObject({ ok: false });
   });
 
   it('leaves out large function options', () => {
@@ -122,13 +123,16 @@ describe('explainRule', () => {
   });
 
   it('reports turned-off rules as off', () => {
-    const inline = rulesetOf(fallback.resolve('extends: [oas]\nrules:\n  info-contact: off\n'));
-    expect(explainRule(inline, 'info-contact')).toMatchObject({ ok: true, rule: { severity: 'off', enabled: false } });
+    const inline = rulesetOf(fallback.resolve('extends: [oas]\nrules:\n  operation-operationId: off\n'));
+    expect(explainRule(inline, 'operation-operationId')).toMatchObject({
+      ok: true,
+      rule: { severity: 'off', enabled: false },
+    });
   });
 
   it('suggests similar names for unknown rules', () => {
-    const explained = explainRule(defaultRuleset, 'operation-tag');
-    expect(explained).toEqual({ ok: false, message: expect.stringContaining('"operation-tags"') });
+    const explained = explainRule(defaultRuleset, 'operation-operationid');
+    expect(explained).toEqual({ ok: false, message: expect.stringContaining('"operation-operationId"') });
     expect(explainRule(defaultRuleset, 'constructor')).toMatchObject({ ok: false });
   });
 });

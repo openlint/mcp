@@ -8,6 +8,8 @@ An MCP server that lets AI agents lint API documents (OpenAPI, AsyncAPI, Arazzo)
 
 It lives in its own repo, [`openlint/mcp`](https://github.com/openlint/mcp), and builds only on **published** `@openlint/*` npm packages, as the maintainers asked on #13. It moved into the `openlint` org on 2026-11-15, as P0lip suggested.
 
+**It lints like the OpenLint CLI** ([`openlint`](https://www.npmjs.com/package/openlint) on npm). The same ruleset must give the same diagnostics and severities in both. The server only differs in how it picks a ruleset: it doesn't look for `.openlint.*` in the working directory, and it restricts inline rulesets (see Safety). When a choice changes lint results (an alias, the fallback, a package version), check what the published CLI does and match it. See "CLI parity" under Ruleset sources.
+
 ## Decisions from #13
 
 | Topic | Decision | Source |
@@ -32,10 +34,11 @@ All are already on npm:
 |---|---|---|
 | `@openlint/openlint-core` | 0.1.1 | `OpenLint`, `Document`, `Ruleset`, `Rule`, `assertValidRuleset`, `RulesetValidationError` |
 | `@openlint/openlint-parsers` | 1.0.0 | `Yaml` / `Json` parsers for documents and inline rulesets |
-| `@openlint/openlint-rulesets` | 0.3.0 | `oas`, `asyncapi`, `arazzo` ruleset objects. Since 0.2.0 ([openlint/openlint#42](https://github.com/openlint/openlint/pull/42)) it re-exports them from the three packages below. |
-| `@openlint/ruleset-spectral-oas`, `-asyncapi`, `-arazzo` | 1.0.0 | Nothing imports them; they hold the built-in rules. They're pinned because the rulesets package accepts any `^1.0.0`, so rules could otherwise change on a user's install without a release here. The bump from rulesets 0.1.0 left all 57, 55 and 22 rules unchanged. |
+| `@openlint/ruleset-openapi`, `-asyncapi`, `-arazzo` | 0.1.0 | The `openlint:*` aliases, and the fallback (`oas`, `asyncapi`, `arazzo`). `ruleset-openapi` has 48 rules: `spectral:oas` without nine vendor-convention rules. |
+| `@openlint/ruleset-spectral-oas`, `-asyncapi`, `-arazzo` | 1.0.0 | The `spectral:*` aliases (57, 55 and 22 rules). |
 | `@openlint/openlint-ruleset-bundler` | 0.2.0 | `bundleAndLoadRuleset` (`/with-loader`) for configured ruleset files (YAML/JSON/JS). It runs the migrator, which resolves `spectral:oas`-style aliases. Inline rulesets don't use it (see Ruleset sources). |
-| `@openlint/openlint-ruleset-migrator` | 0.1.0 | Nothing imports it. It's pinned because the bundler accepts any `0.x`, and migrator 0.2.0 breaks configured ruleset files that use aliases (see below). |
+| `@openlint/openlint-ruleset-migrator` | 0.2.0 | Nothing imports it. It's pinned because the bundler accepts any `0.x`. It decides which package each alias loads in a ruleset file; `RULESET_ALIASES` copies its table (see CLI parity). |
+| `@openlint/openlint-rulesets` | 0.3.0 | Nothing imports it since 0.4.0. It's pinned because the bundler accepts any `0.x`, and JS rulesets may import it. It re-exports the `spectral:*` rulesets. |
 | `@openlint/openlint-functions` | 0.2.0 | Names of the built-in functions, for checking `then.function` |
 | `@openlint/openlint-formats` | 0.1.0 | Format exports, the source of truth for `formats` names in inline rulesets |
 | `@openlint/openlint-runtime` | 0.0.1 | `fetch` for the loader's `io` |
@@ -56,7 +59,7 @@ Core is CommonJS. This package is ESM and imports core by name. It needs Node `^
 - **Why it broke:** migrator 0.2.0 turns `spectral:oas` into an import of `@openlint/ruleset-spectral-oas`, and `openlint:openapi` into `@openlint/ruleset-openapi`. Neither package is installed, and the bundler doesn't supply them.
 - **The effect:** a `--ruleset` YAML or JSON file using any of the six aliases stopped the server at startup with `Cannot find module`. JS rulesets and inline rulesets were not affected.
 - **The fix:** pin the migrator directly. npm then reuses it for the bundler's range, and a fresh install matches the lockfile.
-- **Moving to migrator 0.2.0** is a separate decision. It gives `openlint:*` aliases new rulesets that differ from `spectral:*`, which `RULESET_ALIASES` and the inline policy would have to follow.
+- **Moving to migrator 0.2.0** (done in 0.4.0, to match the CLI): it gives the `openlint:*` aliases their own rulesets, which differ from `spectral:*`. The six ruleset packages are now direct dependencies, as in the CLI, so the migrator's imports resolve from this package's install. That works around [openlint/openlint#53](https://github.com/openlint/openlint/issues/53). The smoke test's fresh install checks that it keeps working.
 
 ## Tools (v1)
 
@@ -136,12 +139,27 @@ All tools are read-only. None of them write files.
 
 1. **Startup default:** `openlint-mcp --ruleset ./.openlint.yaml`, or the `OPENLINT_RULESET` env var. The flag wins when both are set. It is loaded with `bundleAndLoadRuleset`, so YAML, JSON and JS files all work, including custom functions. This is set by whoever runs the server, so it is trusted.
 2. **Named extras** (optional): `--ruleset name=path`, which can be repeated. These show up in `list_rulesets`. Without an unnamed `--ruleset` or a non-empty `OPENLINT_RULESET`, the first named one is the default. `oas`, `asyncapi` and `arazzo` are reserved names.
-3. **Fallback** when nothing is configured (open question 2, decided): the `oas`, `asyncapi` and `arazzo` exports of `@openlint/openlint-rulesets`, recommended rules only.
-   - `list_rulesets` labels them by package, not as "core" rulesets, and marks all three as defaults.
+3. **Fallback** when nothing is configured (open question 2, decided): `openlint:openapi`, `openlint:asyncapi` and `openlint:arazzo`, recommended rules only, under the names `oas`, `asyncapi` and `arazzo`. That's the `.openlint.yaml` the OpenLint docs start CLI users with. Until 0.4.0 it was the `@openlint/openlint-rulesets` exports, which equal `spectral:*`.
+   - `list_rulesets` labels them by package (`@openlint/ruleset-openapi` and so on), not as "core" rulesets, and marks all three as defaults.
    - The default ruleset extends all three. Each rule only runs on documents of its own formats.
 4. **Per-call inline** (`ruleset` given as YAML/JSON text): parsed, checked against the inline policy (see Safety), validated, then built with core. This text comes from the caller, so it is untrusted.
    - `oas`, `asyncapi` and `arazzo` can always be used in an inline `extends`, even when other rulesets are configured. `extends: [oas]` is the preferred form.
    - A tool's `ruleset` argument can also be one of those names, a configured name or an alias.
+
+**CLI parity (0.4.0).** A ruleset file goes through the bundler and migrator, as in the CLI. Named and inline rulesets don't, so the server maps each alias itself, and that map has to match the migrator's:
+
+| Name | Package (migrator 0.2.0, CLI 1.3.0) |
+|---|---|
+| `openlint:openapi`, `oas` | `@openlint/ruleset-openapi` |
+| `openlint:asyncapi`, `asyncapi` | `@openlint/ruleset-asyncapi` |
+| `openlint:arazzo`, `arazzo` | `@openlint/ruleset-arazzo` |
+| `spectral:oas` | `@openlint/ruleset-spectral-oas` |
+| `spectral:asyncapi` | `@openlint/ruleset-spectral-asyncapi` |
+| `spectral:arazzo` | `@openlint/ruleset-spectral-arazzo` |
+
+- **How it's checked:** for each alias, a test loads `extends: [alias]` from a file and compares its rules, enablement and severities with the alias by name and inline. A Dependabot update of the migrator that changes its table fails that test. The smoke test checks that the fallback lints like the getting-started `.openlint.yaml` loaded with `--ruleset`, including on a fresh install.
+- **Checked by hand against `openlint@1.3.0`** on 2026-12-05: `openlint lint -f json` with the getting-started `.openlint.yaml` and the server's fallback give the same codes, paths and severities for every document fixture (OpenAPI 2.0, 3.0, 3.1, AsyncAPI, Arazzo).
+- **Breaking for some rulesets:** a ruleset that extends `oas` or `openlint:openapi` and sets one of the nine rules `ruleset-openapi` leaves out (`info-contact: off`, say) now fails with `Cannot extend non-existing rule`, as it does in the CLI. Extending `spectral:oas` keeps them.
 
 Startup errors (a bad flag, or a ruleset that fails to load) go to stderr and exit with status 1. The server never falls back silently. MCP clients often start servers with an unexpected working directory, so the README should recommend absolute ruleset paths.
 
@@ -149,7 +167,7 @@ Startup errors (a bad flag, or a ruleset that fails to load) go to stderr and ex
 - **How it works:** after the inline policy check, every name in the ruleset is one the server can map to an object it already holds:
   - `then.function` names map to `@openlint/openlint-functions` exports.
   - `formats` names map to `@openlint/openlint-formats` exports.
-  - `oas`, `asyncapi`, `arazzo` and their aliases map to the `@openlint/openlint-rulesets` definitions.
+  - `oas`, `asyncapi`, `arazzo` and the aliases map to the definitions of the package each one loads (see CLI parity).
   - Configured ruleset names map to the definitions loaded at startup, custom functions included.
 
   The mapped definition goes to `new Ruleset(…, { severity: 'recommended' })`, which validates the JS form, including rule overrides.
@@ -184,7 +202,7 @@ Startup errors (a bad flag, or a ruleset that fails to load) go to stderr and ex
   - `oas`, `asyncapi` or `arazzo`
   - one of the exact aliases the migrator knows: `spectral:oas`, `spectral:asyncapi`, `spectral:arazzo`, `openlint:openapi`, `openlint:asyncapi`, `openlint:arazzo`
 
-  A prefix match on `spectral:*` or `openlint:*` would not be safe. The migrator resolves any other name, such as `spectral:bogus`, as a file path relative to the ruleset. Name lookups use a `Map`, so names like `constructor` or `__proto__` don't match `Object` prototype keys.
+  A prefix match on `spectral:*` or `openlint:*` would not be safe. The migrator resolves any other name, such as `spectral:bogus`, as a file path relative to the ruleset. Name lookups check own properties only (`Object.hasOwn`), so names like `constructor` or `__proto__` don't match `Object` prototype keys.
 
   Anything else is rejected before the ruleset is built:
   - URLs: the remote ruleset could pull in and run remote JS
@@ -219,7 +237,7 @@ Mirrors the OpenLint monorepo conventions:
   - an external `$ref` when external resolution is off, and when it's on
   - each format (OpenAPI 2.0, 3.0, 3.1, AsyncAPI, Arazzo), invalid YAML, and the JSON parser for `.json` names
   - severity threshold, and `overrides` in a configured ruleset matched against `filename`
-- Smoke test: `npm run smoke` (`scripts/smoke.js`) starts `dist/index.js` over stdio with the SDK's stdio client. It checks the handshake, `list_rulesets`, a `validate_ruleset` call that builds an inline ruleset, and `lint_document` with the default rulesets, an inline ruleset, `--allow-external-refs`, and a `--ruleset` file outside the package that extends all six aliases. CI runs it on Node 22 and 24, against `dist/index.js` and then against a fresh install of the packed package (`npm pack`, then `npm install --global --prefix` with no lockfile). The second run catches dependencies that resolve differently for users than in the lockfile. Unit tests can't, because they always use the lockfile. For manual checks, use `npx @modelcontextprotocol/inspector` against the built binary.
+- Smoke test: `npm run smoke` (`scripts/smoke.js`) starts `dist/index.js` over stdio with the SDK's stdio client. It checks the handshake, `list_rulesets`, a `validate_ruleset` call that builds an inline ruleset, and `lint_document` with the default rulesets, an inline ruleset, `--allow-external-refs`, and a `--ruleset` file outside the package that extends all six aliases. It also checks that the default rulesets lint like the OpenLint docs' getting-started `.openlint.yaml` loaded as a `--ruleset` file (CLI parity). CI runs it on Node 22 and 24, against `dist/index.js` and then against a fresh install of the packed package (`npm pack`, then `npm install --global --prefix` with no lockfile). The second run catches dependencies that resolve differently for users than in the lockfile. Unit tests can't, because they always use the lockfile. For manual checks, use `npx @modelcontextprotocol/inspector` against the built binary.
 
 ## Milestones (one PR each)
 
@@ -282,7 +300,7 @@ Points raised while reviewing the plan against #13, and how PR 2 settled them.
 - **Optional:** add an `openlint:oas` alias in `packages/ruleset-migrator/src/transformers/extends.ts` for symmetry with `spectral:oas`. The OpenAPI alias is `openlint:openapi`, so nothing is missing, but `openlint:oas` is an easy guess. Today it is resolved as a file path and fails.
 - **JS rulesets crashing in the CLI:** `.mjs` rulesets that import `oas` crash on OAS 3.0 documents with `oasDocumentSchema … a is not a function`. *PR 2:* this doesn't reproduce through the published bundler. `bundleAndLoadRuleset` loads such a ruleset from outside the package directory and lints OAS 3.0 correctly, so the bug is likely in the CLI. Reproduce it with the CLI before filing.
 - **Possible core limitation:** core can't extend a ruleset that uses aliases, such as `oas`, inside `overrides`. It fails with `Alias "ArrayProperties" does not exist`. Check whether that's intended (Spectral may behave the same) before filing.
-- **The bundler and migrator 0.2.0 don't fit together** (not filed yet). The bundler accepts migrator `0.x`, and migrator 0.2.0 imports `@openlint/ruleset-spectral-*` and `@openlint/ruleset-{openapi,asyncapi,arazzo}` for the six aliases. The bundler doesn't depend on those packages, and its builtins plugin only supplies `@openlint/openlint-*` modules. So any consumer of the bundler, other than the CLI, which depends on all six, gets `Cannot find module` for a ruleset file that uses an alias. Possible fixes are for the bundler to depend on the six packages or supply them as builtins, or for the migrator's change to be released as a breaking version. See Dependencies for how this repo works around it.
+- **The bundler and migrator 0.2.0 don't fit together** ([openlint/openlint#53](https://github.com/openlint/openlint/issues/53), filed 2026-11-27). The bundler accepts migrator `0.x`, and migrator 0.2.0 imports `@openlint/ruleset-spectral-*` and `@openlint/ruleset-{openapi,asyncapi,arazzo}` for the six aliases. The bundler doesn't depend on those packages, and its builtins plugin only supplies `@openlint/openlint-*` modules. So any consumer of the bundler, other than the CLI, which depends on all six, gets `Cannot find module` for a ruleset file that uses an alias. Possible fixes are for the bundler to depend on the six packages or supply them as builtins, or for the migrator's change to be released as a breaking version. See Dependencies for how this repo works around it.
 - ~~Export a content-based ruleset loader.~~ Not needed: the spike works with the bundler as published.
 
 ## Open questions
