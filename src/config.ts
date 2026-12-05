@@ -8,8 +8,8 @@ export const DEFAULT_MAX_CONTENT_BYTES = 2_000_000;
 export const DEFAULT_RULESET_NAME = 'default';
 
 /**
- * Rulesets from `@openlint/openlint-rulesets`. They can always be used by name in an inline
- * `extends`, so a configured ruleset may not take one of these names.
+ * Short names for the `openlint:openapi`, `openlint:asyncapi` and `openlint:arazzo` rulesets. They can
+ * always be used by name in an inline `extends`, so a configured ruleset may not take one of these names.
  */
 export const PACKAGE_RULESET_NAMES = ['oas', 'asyncapi', 'arazzo'] as const;
 export type PackageRulesetName = (typeof PACKAGE_RULESET_NAMES)[number];
@@ -49,8 +49,9 @@ Options:
   -h, --help                   Print this help and exit
 
 The default ruleset is the unnamed --ruleset, else OPENLINT_RULESET, else the first named
-ruleset. With none of them, the server uses the oas, asyncapi and arazzo rulesets from
-@openlint/openlint-rulesets.
+ruleset. With none of them, the server uses openlint:openapi, openlint:asyncapi and
+openlint:arazzo (also named oas, asyncapi and arazzo), as in the .openlint.yaml the OpenLint
+docs start CLI users with. Ruleset files load the way the openlint CLI loads them.
 `;
 
 export class ConfigError extends Error {
@@ -140,7 +141,7 @@ export function parseConfig(argv: readonly string[], env: NodeJS.ProcessEnv, cwd
   for (const { name, path: rulesetPath } of named) {
     if ((PACKAGE_RULESET_NAMES as readonly string[]).includes(name)) {
       throw new ConfigError(
-        `Ruleset name "${name}" is reserved for @openlint/openlint-rulesets. Choose another name for ${rulesetPath}.`,
+        `Ruleset name "${name}" is reserved for a built-in OpenLint ruleset. Choose another name for ${rulesetPath}.`,
       );
     }
     if (seen.has(name)) {

@@ -36,7 +36,7 @@ describe('dependabot.yml', () => {
     expect(npm?.['commit-message']).toEqual({ prefix: 'fix', include: 'scope' });
   });
 
-  it('holds back the ruleset migrator until its 0.2.0 alias change is adopted', () => {
-    expect(npm?.ignore).toContainEqual({ 'dependency-name': '@openlint/openlint-ruleset-migrator' });
+  it('updates the ruleset migrator too, since the alias parity tests check what each version loads', () => {
+    expect(npm?.ignore ?? []).not.toContainEqual({ 'dependency-name': '@openlint/openlint-ruleset-migrator' });
   });
 });

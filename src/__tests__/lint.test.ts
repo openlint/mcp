@@ -82,39 +82,36 @@ describe('output shaping', () => {
     const result = await lintDocument({ content, ruleset: defaultRuleset });
     const groups = result.diagnostics as GroupedDiagnostic[];
     expect(groups.map(({ code, count }) => [code, count])).toEqual([
-      ['info-contact', 1],
-      ['info-description', 1],
       ['operation-description', 3],
       ['operation-operationId', 3],
-      ['operation-tags', 3],
     ]);
-    expect(groups[2]).toMatchObject({ severity: 'warn', first: { path: ['paths', '/owners', 'get'] } });
-    expect(result).toMatchObject({ counts: { error: 0, warn: 11, info: 0, hint: 0 }, truncated: false, notes: [] });
+    expect(groups[0]).toMatchObject({ severity: 'warn', first: { path: ['paths', '/owners', 'get'] } });
+    expect(result).toMatchObject({ counts: { error: 0, warn: 6, info: 0, hint: 0 }, truncated: false, notes: [] });
   });
 
   it('lists every diagnostic with groupBy "none", in a stable order', async () => {
     const result = await lintDocument({ content, ruleset: defaultRuleset, groupBy: 'none' });
     const flat = result.diagnostics as FlatDiagnostic[];
-    expect(flat).toHaveLength(11);
-    expect(flat.filter(d => d.code === 'operation-tags').map(d => d.path.join('/'))).toEqual([
+    expect(flat).toHaveLength(6);
+    expect(flat.filter(d => d.code === 'operation-operationId').map(d => d.path.join('/'))).toEqual([
       'paths//owners/get',
       'paths//pets/get',
       'paths//pets/post',
     ]);
     expect(flat[0]).toEqual({
-      code: 'info-contact',
+      code: 'operation-description',
       severity: 'warn',
       message: expect.any(String),
-      path: ['info'],
+      path: ['paths', '/owners', 'get'],
       range: { start: { line: expect.any(Number), character: expect.any(Number) }, end: expect.any(Object) },
     });
   });
 
   it('truncates to limit, but counts everything', async () => {
-    const grouped = await lintDocument({ content, ruleset: defaultRuleset, limit: 2 });
-    expect(grouped.diagnostics.map(d => d.code)).toEqual(['info-contact', 'info-description']);
-    expect(grouped).toMatchObject({ truncated: true, counts: { warn: 11 } });
-    const flat = await lintDocument({ content, ruleset: defaultRuleset, limit: 11, groupBy: 'none' });
+    const grouped = await lintDocument({ content, ruleset: defaultRuleset, limit: 1 });
+    expect(grouped.diagnostics.map(d => d.code)).toEqual(['operation-description']);
+    expect(grouped).toMatchObject({ truncated: true, counts: { warn: 6 } });
+    const flat = await lintDocument({ content, ruleset: defaultRuleset, limit: 6, groupBy: 'none' });
     expect(flat.truncated).toBe(false);
   });
 

@@ -8,11 +8,8 @@ updates:
     # dependencies, dev ones especially, would publish versions with no change for users.
     allow:
       - dependency-name: '@openlint/*'
-    ignore:
-      # Migrator 0.2.0 changes what the openlint:* aliases load and imports packages this server
-      # doesn't install. See "Dependencies" in docs/v1-plan.md before removing this.
-      - dependency-name: '@openlint/openlint-ruleset-migrator'
-    # One PR for all of them: they depend on each other.
+    # One PR for all of them: they depend on each other. A migrator update can change what the
+    # extends aliases load; the alias parity tests in src/__tests__/rulesets.test.ts catch that.
     groups:
       openlint:
         patterns:

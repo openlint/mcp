@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { RULESET_ALIASES } from '../rulesets/policy.js';
+
 interface PackageJson {
   name: string;
   private?: boolean;
@@ -61,15 +63,18 @@ describe('package.json', () => {
   });
 
   it.each([
-    // The bundler accepts any 0.x of the migrator.
+    // The bundler accepts any 0.x of these. The migrator decides what the extends aliases load.
     '@openlint/openlint-ruleset-migrator',
-    // The rulesets package re-exports these and accepts any 1.x; they hold the built-in rules.
-    '@openlint/ruleset-spectral-oas',
-    '@openlint/ruleset-spectral-asyncapi',
-    '@openlint/ruleset-spectral-arazzo',
+    '@openlint/openlint-rulesets',
   ])('pins %s, which other OpenLint packages accept as a range', name => {
     // Nothing here imports it. The pin is what keeps a fresh install on the tested version.
     expect(pkg.dependencies).toHaveProperty([name]);
+  });
+
+  it('depends on every package the extends aliases load, as the OpenLint CLI does', () => {
+    // The migrator imports them for ruleset files, and the bundler doesn't depend on them
+    // (openlint/openlint#53).
+    for (const name of Object.values(RULESET_ALIASES)) expect(pkg.dependencies).toHaveProperty([name]);
   });
 
   it('ships the openlint-mcp command in the published files', () => {

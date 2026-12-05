@@ -46,9 +46,28 @@ describe('list_rulesets', () => {
 describe('validate_ruleset', () => {
   it('reports a valid ruleset', async () => {
     client = await connect();
-    const result = await call('validate_ruleset', { content: 'extends: [oas]\nrules:\n  info-contact: off\n' });
+    const result = await call('validate_ruleset', {
+      content: 'extends: [oas]\nrules:\n  operation-operationId: off\n',
+    });
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toEqual({ valid: true, errors: [], warnings: [] });
+  });
+
+  it('rejects turning off a rule that openlint:openapi leaves out, as the OpenLint CLI does', async () => {
+    client = await connect();
+    const content = (base: string) => `extends: [${base}]\nrules:\n  info-contact: off\n`;
+    for (const base of ['openlint:openapi', 'oas']) {
+      expect((await call('validate_ruleset', { content: content(base) })).structuredContent).toEqual({
+        valid: false,
+        errors: [{ message: 'Cannot extend non-existing rule: "info-contact"', path: [] }],
+        warnings: [],
+      });
+    }
+    expect((await call('validate_ruleset', { content: content('spectral:oas') })).structuredContent).toEqual({
+      valid: true,
+      errors: [],
+      warnings: [],
+    });
   });
 
   it('reports errors with their path', async () => {
@@ -75,11 +94,11 @@ describe('lint_document', () => {
     expect(isError).toBeFalsy();
     expect(structuredContent).toMatchObject({
       formats: ['OpenAPI 3.x', 'OpenAPI 3.0.x'],
-      counts: { error: 0, warn: 11, info: 0, hint: 0 },
+      counts: { error: 0, warn: 6, info: 0, hint: 0 },
       truncated: false,
       notes: [],
     });
-    expect((structuredContent as { diagnostics: { code: string; count: number }[] }).diagnostics[2]).toMatchObject({
+    expect((structuredContent as { diagnostics: { code: string; count: number }[] }).diagnostics[0]).toMatchObject({
       code: 'operation-description',
       count: 3,
     });
@@ -104,7 +123,7 @@ describe('lint_document', () => {
     const { structuredContent } = await call('lint_document', { content: oas30, groupBy: 'none', limit: 3 });
     expect(structuredContent).toMatchObject({
       truncated: true,
-      diagnostics: [{ code: 'info-contact', path: ['info'] }, {}, {}],
+      diagnostics: [{ code: 'operation-description', path: ['paths', '/owners', 'get'] }, {}, {}],
     });
   });
 
@@ -129,6 +148,7 @@ describe('lint_document', () => {
       ['nope', /Unknown ruleset "nope"/],
       ['overrides:\n  - files: ["**"]\n    rules: {}\n', /can't use overrides/],
       ['extends: [./local.yaml]\n', /can't extend/],
+      ['extends: [openlint:openapi]\nrules:\n  info-contact: off\n', /Cannot extend non-existing rule: "info-contact"/],
     ] as const) {
       const result = await client.callTool({ name: 'lint_document', arguments: { content: oas30, ruleset } });
       expect(result.isError).toBe(true);
@@ -193,8 +213,8 @@ describe('explain_rule', () => {
 
   it('returns an error for unknown rules', async () => {
     client = await connect();
-    const result = await client.callTool({ name: 'explain_rule', arguments: { rule: 'operation-tag' } });
+    const result = await client.callTool({ name: 'explain_rule', arguments: { rule: 'operation-operationid' } });
     expect(result.isError).toBe(true);
-    expect((result.content as { text: string }[])[0]?.text).toMatch(/Did you mean "operation-tags"/);
+    expect((result.content as { text: string }[])[0]?.text).toMatch(/Did you mean "operation-operationId"/);
   });
 });

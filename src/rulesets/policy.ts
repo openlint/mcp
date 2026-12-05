@@ -25,21 +25,49 @@ export const BUILTIN_FUNCTIONS: ReadonlyMap<string, unknown> = new Map(
 );
 
 /**
- * The `extends` aliases the ruleset migrator maps to `@openlint/openlint-rulesets`. This must match
- * its table exactly: the migrator resolves any other name, including an unknown `spectral:` one, as
- * a file path.
+ * The `extends` aliases the ruleset migrator knows, and the package each one loads. This must match
+ * its table exactly. The OpenLint CLI loads ruleset files through the migrator, so this is what each
+ * alias means there, and the migrator resolves any other name, including an unknown `spectral:` one,
+ * as a file path. The `openlint:*` rulesets leave out a few rules of their `spectral:*` counterparts.
  */
-export const RULESET_ALIASES: ReadonlyMap<string, PackageRulesetName> = new Map([
-  ['spectral:oas', 'oas'],
-  ['spectral:asyncapi', 'asyncapi'],
-  ['spectral:arazzo', 'arazzo'],
-  ['openlint:openapi', 'oas'],
-  ['openlint:asyncapi', 'asyncapi'],
-  ['openlint:arazzo', 'arazzo'],
-]);
+export const RULESET_ALIASES = {
+  'openlint:openapi': '@openlint/ruleset-openapi',
+  'openlint:asyncapi': '@openlint/ruleset-asyncapi',
+  'openlint:arazzo': '@openlint/ruleset-arazzo',
+  'spectral:oas': '@openlint/ruleset-spectral-oas',
+  'spectral:asyncapi': '@openlint/ruleset-spectral-asyncapi',
+  'spectral:arazzo': '@openlint/ruleset-spectral-arazzo',
+} as const;
+export type RulesetAlias = keyof typeof RULESET_ALIASES;
+export type RulesetPackage = (typeof RULESET_ALIASES)[RulesetAlias];
+
+/**
+ * The alias each short name stands for: the `openlint:*` rulesets, which the OpenLint docs start a
+ * CLI user's `.openlint.yaml` with.
+ */
+export const PACKAGE_RULESET_ALIASES: Readonly<Record<PackageRulesetName, RulesetAlias>> = {
+  oas: 'openlint:openapi',
+  asyncapi: 'openlint:asyncapi',
+  arazzo: 'openlint:arazzo',
+};
 
 export function isPackageRulesetName(name: string): name is PackageRulesetName {
   return (PACKAGE_RULESET_NAMES as readonly string[]).includes(name);
+}
+
+export function isRulesetAlias(name: string): name is RulesetAlias {
+  return Object.hasOwn(RULESET_ALIASES, name);
+}
+
+/** The package a short name loads. */
+export function packageOf(name: PackageRulesetName): RulesetPackage {
+  return RULESET_ALIASES[PACKAGE_RULESET_ALIASES[name]];
+}
+
+/** The package a short name (`oas`) or an alias (`openlint:openapi`) loads, if it is one. */
+export function rulesetPackage(name: string): RulesetPackage | undefined {
+  if (isPackageRulesetName(name)) return packageOf(name);
+  return isRulesetAlias(name) ? RULESET_ALIASES[name] : undefined;
 }
 
 /** Maps an `extends` name to the ruleset definition it names, or `undefined` when it isn't allowed. */
@@ -264,7 +292,7 @@ export function extendsIssues(
 ): ExtendsIssues {
   const unknownAliases: Issue[] = [];
   const notAllowedInline: Issue[] = [];
-  const allowed = [...allowedNames, ...RULESET_ALIASES.keys()].join(', ');
+  const allowed = [...allowedNames, ...Object.keys(RULESET_ALIASES)].join(', ');
   for (const ref of extendsRefs(definition)) {
     if (typeof ref.name !== 'string') {
       notAllowedInline.push({ message: 'An "extends" entry must be a ruleset name.', path: ref.path });
@@ -272,7 +300,7 @@ export function extendsIssues(
       continue;
     } else if (/^(spectral|openlint):/.test(ref.name)) {
       unknownAliases.push({
-        message: `Unknown ruleset alias "${ref.name}". Known aliases: ${[...RULESET_ALIASES.keys()].join(', ')}.`,
+        message: `Unknown ruleset alias "${ref.name}". Known aliases: ${Object.keys(RULESET_ALIASES).join(', ')}.`,
         path: ref.path,
       });
     } else {
