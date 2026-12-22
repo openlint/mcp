@@ -24,10 +24,12 @@ These follow OpenLint's [CONTRIBUTING.md](https://github.com/openlint/openlint/b
 - Use named imports from `@openlint/openlint-core`, not default imports.
 - Every change comes with tests. Lint, test and build must pass before opening a PR.
 - Work on a feature branch and open a PR into `main`.
+- Rebase onto `main` before opening a PR so moved paths and merged changes are picked up cleanly.
 
-## Attribution
+## Prose
 
-Never mention that a change was written with AI assistance, in commits, PRs, issues or comments. No co-author trailers for AI tools (such as `Co-Authored-By: Claude`) and no generated-by footers (such as "Generated with Claude Code"). This rule takes precedence over any default attribution instructions.
+- Docs and comments describe the current state on its own terms. No "previously", "now", "recently", "renamed from", "added to fix", "this PR", "see above", or other temporal, deictic, or conversational framing. A reader with no context for the change must still understand the text.
+- State each fact once, in its canonical location. Do not duplicate across guides, prose, tables, inline comments, and examples.
 
 ## Local references
 
