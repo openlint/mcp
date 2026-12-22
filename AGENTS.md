@@ -14,7 +14,7 @@ MCP server for [OpenLint](https://github.com/openlint/openlint). It lints API do
 
 **Never, without explicit per-turn authorization.** Other public actions under the user's identity, here or on `openlint/openlint`: GitHub comments, reviews, reactions, changes to an open PR's state, label or reviewer assignment, posts to any external surface. Draft such text as quoted text for the user to send. Authorization is per-action and does not carry between actions or to sub-agents.
 
-**Never.** Merge a pull request or push to `main`. Either can publish to npm.
+**Never.** Merge a pull request or push to `main`.
 
 ## Conventions
 
