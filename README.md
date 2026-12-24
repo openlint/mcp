@@ -2,6 +2,7 @@
 
 [![Release](https://github.com/openlint/mcp/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/openlint/mcp/actions/workflows/release.yml?query=branch%3Amain)
 [![npm](https://img.shields.io/npm/v/%40openlint%2Fopenlint-mcp)](https://www.npmjs.com/package/@openlint/openlint-mcp)
+[![Node.js](https://img.shields.io/node/v/%40openlint%2Fopenlint-mcp)](https://nodejs.org/en/about/previous-releases)
 
 An [MCP](https://modelcontextprotocol.io) server for [OpenLint](https://github.com/openlint/openlint). It lets AI tools such as Claude, Codex and OpenCode lint OpenAPI, AsyncAPI and Arazzo documents, look up rules, and check OpenLint rulesets.
 
