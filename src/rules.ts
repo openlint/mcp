@@ -25,7 +25,7 @@ export interface RuleThen {
 
 export interface RuleDetails extends RuleSummary {
   readonly message: string | null;
-  /** JSONPath expressions, which may name the ruleset's aliases (`#Alias`). */
+  /** JSONPath expressions, which may name aliases (`#Alias`) of the ruleset that wrote this `given`. */
   readonly given: string[];
   readonly then: RuleThen[];
   readonly documentationUrl: string | null;

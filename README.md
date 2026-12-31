@@ -37,6 +37,7 @@ The server should report what `openlint lint` reports for the same ruleset: the 
   | `spectral:arazzo`                           | [`@openlint/ruleset-spectral-arazzo`](https://www.npmjs.com/package/@openlint/ruleset-spectral-arazzo)     |
 
 - **`openlint:openapi` is not `spectral:oas`.** It leaves out nine rules that are about vendor conventions rather than OpenAPI: `contact-properties`, `info-contact`, `info-description`, `info-license`, `license-url`, `openapi-tags-alphabetical`, `operation-singular-tag`, `operation-tags` and `tag-description`. Extend `spectral:oas` to keep them. A ruleset that extends `openlint:openapi` and sets one of them (for example `info-contact: off`) fails with `Cannot extend non-existing rule`, here as in the CLI.
+- **Aliases in a redefined rule come from your ruleset.** If your ruleset extends another and gives one of its rules a new `given`, any `#Alias` in it must be declared in your own `aliases`. Otherwise loading fails with `Alias "…" does not exist`. Changing only the severity (`some-rule: warn`) keeps the original rule's aliases. See OpenLint's [alias guide](https://github.com/openlint/openlint/blob/main/docs/guides/aliases.md).
 - **With no ruleset configured,** the server lints like the `.openlint.yaml` that the [OpenLint docs](https://github.com/openlint/openlint/blob/main/docs/getting-started/rulesets.md) start CLI users with:
 
   ```yaml

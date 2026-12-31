@@ -32,7 +32,7 @@ All are already on npm:
 
 | Package | Version | Used for |
 |---|---|---|
-| `@openlint/openlint-core` | 0.1.1 | `OpenLint`, `Document`, `Ruleset`, `Rule`, `assertValidRuleset`, `RulesetValidationError` |
+| `@openlint/openlint-core` | 0.2.0 | `OpenLint`, `Document`, `Ruleset`, `Rule`, `assertValidRuleset`, `RulesetValidationError` |
 | `@openlint/openlint-parsers` | 1.0.0 | `Yaml` / `Json` parsers for documents and inline rulesets |
 | `@openlint/ruleset-openapi`, `-asyncapi`, `-arazzo` | 0.1.0 | The `openlint:*` aliases, and the fallback (`oas`, `asyncapi`, `arazzo`). `ruleset-openapi` has 48 rules: `spectral:oas` without nine vendor-convention rules. |
 | `@openlint/ruleset-spectral-oas`, `-asyncapi`, `-arazzo` | 1.0.0 | The `spectral:*` aliases (57, 55 and 22 rules). |
@@ -118,7 +118,7 @@ All tools are read-only. None of them write files.
 - **Input:** `rule` (required), `ruleset` (optional)
 - **Output:** `description`, `message`, `severity`, `given`, `formats`, `documentationUrl`, and **`extensions`**. PR 4 adds `name`, `enabled`, `recommended`, and `then` (`{ function, field?, functionOptions? }[]`).
 - **Notes (PR 4):**
-  - `given` is as written, so it may name the ruleset's aliases (`#OperationObject`).
+  - `given` is what core holds. Core replaces plain aliases with their paths (`#Subject` becomes `$.info`), but keeps every reference as written (`#OperationObject`) when the ruleset that wrote the `given` declares an alias with `targets`.
   - `functionOptions` is left out when its JSON is over 2,000 characters, such as a whole JSON Schema, or when it can't be serialized (a `BigInt`, a cycle).
   - `then.function` is the name the ruleset registered the function under. For YAML/JSON rulesets configured at startup, the server reads it from the ruleset file. Otherwise it's the function's own name, which the bundler usually derives from the function's file name.
   - `filename` works as for `list_rules`.
@@ -160,6 +160,7 @@ All tools are read-only. None of them write files.
 - **How it's checked:** for each alias, a test loads `extends: [alias]` from a file and compares its rules, enablement and severities with the alias by name and inline. A Dependabot update of the migrator that changes its table fails that test. The smoke test checks that the fallback lints like the getting-started `.openlint.yaml` loaded with `--ruleset`, including on a fresh install.
 - **Checked by hand against `openlint@1.3.0`** on 2026-12-05: `openlint lint -f json` with the getting-started `.openlint.yaml` and the server's fallback give the same codes, paths and severities for every document fixture (OpenAPI 2.0, 3.0, 3.1, AsyncAPI, Arazzo).
 - **Breaking for some rulesets:** a ruleset that extends `oas` or `openlint:openapi` and sets one of the nine rules `ruleset-openapi` leaves out (`info-contact: off`, say) now fails with `Cannot extend non-existing rule`, as it does in the CLI. Extending `spectral:oas` keeps them.
+- **Aliases in redefined rules:** core resolves the aliases in a redefined rule's `given` against the ruleset that redefines it, and keeps the extended ruleset's aliases when only the severity changes ([openlint/openlint#57](https://github.com/openlint/openlint/pull/57), core 0.2.0). Tests check this from a ruleset file and inline.
 
 Startup errors (a bad flag, or a ruleset that fails to load) go to stderr and exit with status 1. The server never falls back silently. MCP clients often start servers with an unexpected working directory, so the README should recommend absolute ruleset paths.
 
@@ -299,7 +300,7 @@ Points raised while reviewing the plan against #13, and how PR 2 settled them.
 - **`fetch` isn't importable by name on Node 22:** `import { fetch } from '@openlint/openlint-runtime'` fails there at startup with `Named export 'fetch' not found`. It works on Node 24.16. The package's CommonJS build defines `fetch` with a getter that wraps a call (`__importDefault(...)`), which Node 22's export detection can't see. This repo uses the default import instead. A small upstream fix would be to re-export it in a form Node detects.
 - **Optional:** add an `openlint:oas` alias in `packages/ruleset-migrator/src/transformers/extends.ts` for symmetry with `spectral:oas`. The OpenAPI alias is `openlint:openapi`, so nothing is missing, but `openlint:oas` is an easy guess. Today it is resolved as a file path and fails.
 - **JS rulesets crashing in the CLI:** `.mjs` rulesets that import `oas` crash on OAS 3.0 documents with `oasDocumentSchema … a is not a function`. *PR 2:* this doesn't reproduce through the published bundler. `bundleAndLoadRuleset` loads such a ruleset from outside the package directory and lints OAS 3.0 correctly, so the bug is likely in the CLI. Reproduce it with the CLI before filing.
-- **Possible core limitation:** core can't extend a ruleset that uses aliases, such as `oas`, inside `overrides`. It fails with `Alias "ArrayProperties" does not exist`. Check whether that's intended (Spectral may behave the same) before filing.
+- **Possible core limitation:** core can't extend a ruleset that uses aliases, such as `oas`, inside `overrides`. It fails with `Alias "ArrayProperties" does not exist`, in `openlint@1.3.1` too. Check whether that's intended (Spectral may behave the same) before filing.
 - **The bundler and migrator 0.2.0 don't fit together** ([openlint/openlint#53](https://github.com/openlint/openlint/issues/53), filed 2026-11-27). The bundler accepts migrator `0.x`, and migrator 0.2.0 imports `@openlint/ruleset-spectral-*` and `@openlint/ruleset-{openapi,asyncapi,arazzo}` for the six aliases. The bundler doesn't depend on those packages, and its builtins plugin only supplies `@openlint/openlint-*` modules. So any consumer of the bundler, other than the CLI, which depends on all six, gets `Cannot find module` for a ruleset file that uses an alias. Possible fixes are for the bundler to depend on the six packages or supply them as builtins, or for the migrator's change to be released as a breaking version. See Dependencies for how this repo works around it.
 - ~~Export a content-based ruleset loader.~~ Not needed: the spike works with the bundler as published.
 

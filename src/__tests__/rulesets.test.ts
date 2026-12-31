@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { Ruleset } from '@openlint/openlint-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { lintDocument, type FlatDiagnostic } from '../lint.js';
 import { RULESET_ALIASES } from '../rulesets/policy.js';
 import { RulesetLoadError, RulesetService } from '../rulesets/service.js';
 import { issuesOf, lintCodes, rulesetOf } from './helpers.js';
@@ -184,6 +185,106 @@ describe('resolve', () => {
   it('loads anything else as an inline ruleset', async () => {
     const ruleset = rulesetOf(configured.resolve('extends: [default]\n'));
     expect(await lintCodes(ruleset)).toEqual(['org-title']);
+  });
+});
+
+describe('aliases in a redefined rule', () => {
+  // `base-rule` checks a title, which neither place an alias can select has, so each diagnostic's
+  // path shows which one the rule's `given` selected.
+  const document = `openapi: 3.0.3
+info: { version: "1", contact: {} }
+paths:
+  /a:
+    get: { responses: { "200": { description: ok } } }
+`;
+  const then = '{ field: title, function: truthy }';
+  const redefined = (alias: string) => `rules:\n  base-rule: { given: "#${alias}", severity: error, then: ${then} }\n`;
+  const plain = (alias: string) => `aliases: { ${alias}: ["$.info.contact"] }\n`;
+  const scoped = (alias: string, given: string) =>
+    `aliases:\n  ${alias}: { targets: [{ formats: [oas3], given: ["${given}"] }] }\n`;
+
+  let dir: string;
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openlint-mcp-aliases-'));
+    fs.writeFileSync(path.join(dir, 'base.yaml'), `aliases: { Subject: ["$.info"] }\n${redefined('Subject')}`);
+    fs.writeFileSync(
+      path.join(dir, 'scoped.yaml'),
+      `formats: [oas3]\n${scoped('Subject', '$.info')}${redefined('Subject')}`,
+    );
+  });
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const load = (name: string, file: string) =>
+    RulesetService.fromConfig([{ name, path: path.join(dir, file), isDefault: true }]);
+
+  /** The service for a ruleset file that extends `base` (a file next to it, or an alias). */
+  const loadChild = (base: string, content: string) => {
+    const target = base.includes(':') ? base : `./${base}.yaml`;
+    fs.writeFileSync(path.join(dir, 'child.yaml'), `extends: ["${target}"]\n${content}`);
+    return load('child', 'child.yaml');
+  };
+
+  /** The service an inline ruleset can extend `base` in. */
+  const loadBase = (base: string) => (base.includes(':') ? fallback : load(base, `${base}.yaml`));
+
+  /** The severity and path of each diagnostic of `rule`. */
+  const selected = async (ruleset: Ruleset, rule = 'base-rule') => {
+    const { diagnostics } = await lintDocument({ content: document, ruleset, groupBy: 'none', limit: 500 });
+    return (diagnostics as FlatDiagnostic[])
+      .filter(diagnostic => diagnostic.code === rule)
+      .map(({ severity, path: at }) => `${severity} ${at.join('.')}`);
+  };
+
+  it.each([
+    ["the redefining ruleset's alias of the same name", 'base', plain('Subject') + redefined('Subject')],
+    ['an alias only the redefining ruleset declares', 'base', plain('Mine') + redefined('Mine')],
+    ['an alias with formats', 'scoped', `formats: [oas3]\n${scoped('Mine', '$.info.contact')}${redefined('Mine')}`],
+    ['a plain alias over one with formats', 'scoped', `formats: [oas3]\n${plain('Mine')}${redefined('Mine')}`],
+  ])('select with %s, from a file and inline', async (_kind, base, content) => {
+    const child = await loadChild(base, content);
+    expect(await selected(rulesetOf(child.resolve()))).toEqual(['error info.contact']);
+    const inline = (await loadBase(base)).loadInline(`extends: [${base}]\n${content}`);
+    expect(await selected(rulesetOf(inline))).toEqual(['error info.contact']);
+  });
+
+  it('select in a redefined rule of a package ruleset, from a file and inline', async () => {
+    const rule = 'operation-operationId';
+    const content = `aliases: { Ops: ["$.paths[*][get]"] }\nrules:\n  ${rule}: { given: "#Ops", severity: error, then: { field: operationId, function: truthy } }\n`;
+    const child = await loadChild('openlint:openapi', content);
+    expect(await selected(rulesetOf(child.resolve()), rule)).toEqual(['error paths./a.get']);
+    const inline = fallback.loadInline(`extends: ["openlint:openapi"]\n${content}`);
+    expect(await selected(rulesetOf(inline), rule)).toEqual(['error paths./a.get']);
+  });
+
+  it("stay the extended ruleset's when only the severity changes", async () => {
+    const content = `${plain('Subject')}rules: { base-rule: warn }\n`;
+    const child = await loadChild('base', content);
+    expect(await selected(rulesetOf(child.resolve()))).toEqual(['warn info']);
+    const inline = (await loadBase('base')).loadInline(`extends: [base]\n${content}`);
+    expect(await selected(rulesetOf(inline))).toEqual(['warn info']);
+  });
+
+  it('must be declared by the redefining ruleset', async () => {
+    const message = 'Alias "Subject" does not exist';
+    await expect(loadChild('base', redefined('Subject'))).rejects.toThrow(message);
+    const content = `extends: [base]\n${redefined('Subject')}`;
+    const service = await loadBase('base');
+    const issue = { message, path: ['rules', 'base-rule', 'given'] };
+    expect(issuesOf(service.loadInline(content))).toEqual([issue]);
+    expect(service.validate(content)).toEqual({ valid: false, errors: [issue], warnings: [] });
+  });
+
+  it('select with the aliases of an override that redefines the rule', async () => {
+    const override = (plain('Subject') + redefined('Subject')).replace(/^(?=.)/gm, '    ');
+    const child = await loadChild('base', `overrides:\n  - files: ["*.yaml"]\n${override}`);
+    expect(await selected(rulesetOf(child.resolve()))).toEqual(['error info.contact']);
+  });
+
+  it('leave the extended ruleset as it was', async () => {
+    const service = await loadBase('base');
+    const inline = service.loadInline(`extends: [base]\n${plain('Subject')}${redefined('Subject')}`);
+    expect(await selected(rulesetOf(inline))).toEqual(['error info.contact']);
+    expect(await selected(rulesetOf(service.resolve('base')))).toEqual(['error info']);
   });
 });
 
