@@ -13,7 +13,7 @@ export const ruleSummary = z.object({
 
 export const ruleDetails = ruleSummary.extend({
   message: z.string().nullable().describe('Message template; {{error}} and similar are filled in per diagnostic'),
-  given: z.array(z.string()).describe('JSONPath expressions; #Name refers to an alias of the ruleset'),
+  given: z.array(z.string()).describe('JSONPath expressions; #Name is an alias of the ruleset that wrote this given'),
   then: z.array(
     z.object({
       function: z.string(),
