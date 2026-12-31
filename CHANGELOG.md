@@ -1,3 +1,10 @@
+## [0.4.1](https://github.com/openlint/mcp/compare/v0.4.0...v0.4.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump @openlint/openlint-core ([#22](https://github.com/openlint/mcp/issues/22)) ([1ea9fed](https://github.com/openlint/mcp/commit/1ea9fede5e74c33102a6ef024d539f6351078db8))
+
 # [0.4.0](https://github.com/openlint/mcp/compare/v0.3.2...v0.4.0) (2026-12-05)
 
 
