@@ -1,3 +1,10 @@
+## [0.4.2](https://github.com/openlint/mcp/compare/v0.4.1...v0.4.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* clarify which aliases a redefined rule uses ([#23](https://github.com/openlint/mcp/issues/23)) ([9c5a115](https://github.com/openlint/mcp/commit/9c5a11551e6e3ba6711ebec679bdd734c72f6daf))
+
 ## [0.4.1](https://github.com/openlint/mcp/compare/v0.4.0...v0.4.1) (2026-12-31)
 
 
